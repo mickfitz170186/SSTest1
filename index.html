@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clinical Trial Sample Size Analysis</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+            background: #f3f4f6;
+            padding: 20px;
+        }
+        .container { max-width: 1200px; margin: 0 auto; }
+        h1 { color: #1f2937; margin-bottom: 10px; font-size: 28px; }
+        .subtitle { color: #6b7280; margin-bottom: 24px; }
+        .card { 
+            background: white; 
+            border-radius: 8px; 
+            padding: 24px; 
+            margin-bottom: 24px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .card h2 { color: #374151; margin-bottom: 16px; font-size: 20px; }
+        .param-grid { 
+            display: grid; 
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+        }
+        .param-group label { 
+            display: block; 
+            color: #6b7280; 
+            font-size: 14px;
+            margin-bottom: 6px;
+            font-weight: 500;
+        }
+        .param-group input { 
+            width: 100%; 
+            padding: 8px 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+        .results-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 16px;
+        }
+        .result-box {
+            text-align: center;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        .result-box.blue { background: #dbeafe; }
+        .result-box.green { background: #d1fae5; }
+        .result-box.purple { background: #e9d5ff; }
+        .result-box.orange { background: #fed7aa; }
+        .result-value {
+            font-size: 32px;
+            font-weight: bold;
+            margin-bottom: 8px;
+        }
+        .result-box.blue .result-value { color: #2563eb; }
+        .result-box.green .result-value { color: #059669; }
+        .result-box.purple .result-value { color: #7c3aed; }
+        .result-box.orange .result-value { color: #ea580c; }
+        .result-label {
+            font-size: 13px;
+            color: #6b7280;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 16px;
+        }
+        th {
+            background: #f9fafb;
+            padding: 12px;
+            text-align: left;
+            font-size: 12px;
+            color: #6b7280;
+            font-weight: 600;
+            text-transform: uppercase;
+            border-bottom: 2px solid #e5e7eb;
+        }
+        td {
+            padding: 12px;
+            border-bottom: 1px solid #e5e7eb;
+            font-size: 14px;
+        }
+        tr:hover { background: #f9fafb; }
+        tr.highlight { background: #dbeafe; font-weight: 600; }
+        .matrix-table th, .matrix-table td { text-align: center; }
+        ul {
+            list-style-position: inside;
+            color: #4b5563;
+            font-size: 14px;
+            line-height: 1.8;
+        }
+        ul li { margin-bottom: 8px; }
+        strong { color: #1f2937; }
+        .chart-container {
+            position: relative;
+            height: 400px;
+            margin-top: 16px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Clinical Trial Sample Size Analysis</h1>
+        <p class="subtitle">Event-driven design: Follow patients until required number of events is observed</p>
+        
+        <div class="card">
+            <h2>Study Parameters</h2>
+            <div class="param-grid">
+                <div class="param-group">
+                    <label>Sample Size</label>
+                    <input type="number" id="sampleSize" value="600" oninput="calculate()">
+                </div>
+                <div class="param-group">
+                    <label>Recruitment Rate (/month)</label>
+                    <input type="number" id="recruitmentRate" value="30" oninput="calculate()">
+                </div>
+                <div class="param-group">
+                    <label>Control Event Rate (annual)</label>
+                    <input type="number" step="0.01" id="controlEventRate" value="0.1" oninput="calculate()">
+                </div>
+                <div class="param-group">
+                    <label>Hazard Ratio</label>
+                    <input type="number" step="0.05" id="hazardRatio" value="0.7" oninput="calculate()">
+                </div>
+                <div class="param-group">
+                    <label>Target Power (%)</label>
+                    <input type="number" step="5" min="50" max="95" id="targetPower" value="80" oninput="calculate()">
+                </div>
+                <div class="param-group">
+                    <label>Dropout Rate (annual)</label>
+                    <input type="number" step="0.05" id="dropoutRate" value="0.1" oninput="calculate()">
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Base Case Results (<span id="powerDisplay">80</span>% Power)</h2>
+            <div class="results-grid">
+                <div class="result-box blue">
+                    <div class="result-value" id="eventsRequired">-</div>
+                    <div class="result-label">Events Required</div>
+                </div>
+                <div class="result-box green">
+                    <div class="result-value" id="timeToAnalysis">-</div>
+                    <div class="result-label">Months to Analysis (FPI)</div>
+                </div>
+                <div class="result-box purple">
+                    <div class="result-value" id="recruitmentPeriod">-</div>
+                    <div class="result-label">Recruitment Period (mo)</div>
+                </div>
+                <div class="result-box orange">
+                    <div class="result-value" id="followUpAfterLPI">-</div>
+                    <div class="result-label">Follow-up After LPI (mo)</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Event Accumulation Timeline</h2>
+            <div class="chart-container">
+                <canvas id="timelineChart"></canvas>
+            </div>
+            <p style="font-size: 13px; color: #6b7280; margin-top: 12px;">
+                Analysis occurs when <span id="chartEventsText">-</span> events are observed at ~<span id="chartTimeText">-</span> months
+            </p>
+        </div>
+
+        <div class="card">
+            <h2>Sample Size Sensitivity (400-700)</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Sample Size</th>
+                        <th>Events Needed</th>
+                        <th>Recruitment (mo)</th>
+                        <th>Time to Analysis (mo)</th>
+                        <th>Follow-up After LPI (mo)</th>
+                    </tr>
+                </thead>
+                <tbody id="sampleSizeTable"></tbody>
+            </table>
+        </div>
+
+        <div class="card">
+            <h2>Recruitment Rate Sensitivity (20-60 patients/month)</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Rate (pts/mo)</th>
+                        <th>Events Needed</th>
+                        <th>Recruitment (mo)</th>
+                        <th>Time to Analysis (mo)</th>
+                        <th>Follow-up After LPI (mo)</th>
+                    </tr>
+                </thead>
+                <tbody id="recruitmentTable"></tbody>
+            </table>
+        </div>
+
+        <div class="card">
+            <h2>Control Event Rate Sensitivity (5%-20% annual)</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Event Rate (%)</th>
+                        <th>Events Needed</th>
+                        <th>Time to Analysis (mo)</th>
+                    </tr>
+                </thead>
+                <tbody id="eventRateTable"></tbody>
+            </table>
+        </div>
+
+        <div class="card">
+            <h2>Hazard Ratio Sensitivity (0.5-0.9)</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Hazard Ratio</th>
+                        <th>Events Required</th>
+                        <th>Time to Analysis (mo)</th>
+                    </tr>
+                </thead>
+                <tbody id="hazardRatioTable"></tbody>
+            </table>
+        </div>
+
+        <div class="card">
+            <h2>Statistical Power Sensitivity (70%-95%)</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Power (%)</th>
+                        <th>Events Required</th>
+                        <th>Time to Analysis (mo)</th>
+                    </tr>
+                </thead>
+                <tbody id="powerTable"></tbody>
+            </table>
+        </div>
+
+        <div class="card">
+            <h2>Study Duration Matrix: Sample Size vs Recruitment Rate</h2>
+            <p style="font-size: 14px; color: #6b7280; margin-bottom: 12px;">Time to primary analysis (months from first patient in)</p>
+            <table class="matrix-table">
+                <thead>
+                    <tr>
+                        <th>Sample Size</th>
+                        <th>20 pts/mo</th>
+                        <th>30 pts/mo</th>
+                        <th>40 pts/mo</th>
+                        <th>50 pts/mo</th>
+                        <th>60 pts/mo</th>
+                    </tr>
+                </thead>
+                <tbody id="matrixTable"></tbody>
+            </table>
+        </div>
+
+        <div class="card">
+            <h2>Key Assumptions & Notes</h2>
+            <ul>
+                <li><strong>Event-Driven Design:</strong> No maximum follow-up restriction - patients followed until required events observed</li>
+                <li><strong>Target Power:</strong> <span id="powerAssumption">80</span>% (one-sided Type I error = 5%)</li>
+                <li><strong>Constant hazard rate assumed</strong> (exponential distribution)</li>
+                <li><strong>Dropout rate:</strong> <span id="dropoutAssumption">10</span>% per year - treated as competing risk</li>
+                <li><strong>1:1 randomization</strong> (control:treatment)</li>
+                <li><strong>Events calculation:</strong> Schoenfeld's formula for survival analysis</li>
+                <li><strong>Time to analysis:</strong> Simulated event accumulation with staggered enrollment</li>
+                <li><strong>FPI:</strong> First Patient In; <strong>LPI:</strong> Last Patient In</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        let timelineChart = null;
+
+        function calculateRequiredEvents(hr, power, alpha) {
+            const z_alpha = 1.645;
+            
+            let z_beta;
+            if (power <= 0.5) {
+                z_beta = 0;
+            } else if (power >= 0.999) {
+                z_beta = 3.09;
+            } else {
+                const p = power;
+                const t = Math.sqrt(-2 * Math.log(1 - p));
+                z_beta = t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / 
+                          (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
+            }
+            
+            const logHR = Math.log(hr);
+            const events = 4 * Math.pow(z_alpha + z_beta, 2) / Math.pow(logHR, 2);
+            
+            return Math.ceil(events);
+        }
+
+        function simulateTimeToEvents(n, recruitRate, controlRate, hr, dropout, targetEvents) {
+            const recruitmentPeriod = n / recruitRate;
+            const dt = 0.5;
+            let maxTime = recruitmentPeriod + 100;
+            
+            for (let t = 0; t <= maxTime; t += dt) {
+                let events = 0;
+                const cohorts = Math.ceil(Math.min(t, recruitmentPeriod) / dt);
+                
+                for (let i = 0; i < cohorts; i++) {
+                    const enrollTime = i * dt;
+                    const followUpTime = Math.max(0, t - enrollTime);
+                    const patientsInCohort = Math.min(recruitRate * dt, n - recruitRate * enrollTime);
+                    
+                    if (patientsInCohort > 0 && followUpTime > 0) {
+                        const lambda_control = controlRate / 12;
+                        const lambda_treatment = (controlRate * hr) / 12;
+                        const lambda_dropout = dropout / 12;
+                        
+                        const controlEventProb = (lambda_control / (lambda_control + lambda_dropout)) * 
+                                                 (1 - Math.exp(-(lambda_control + lambda_dropout) * followUpTime));
+                        
+                        const treatmentEventProb = (lambda_treatment / (lambda_treatment + lambda_dropout)) * 
+                                                   (1 - Math.exp(-(lambda_treatment + lambda_dropout) * followUpTime));
+                        
+                        events += (patientsInCohort / 2) * controlEventProb;
+                        events += (patientsInCohort / 2) * treatmentEventProb;
+                    }
+                }
+                
+                if (Math.round(events) >= targetEvents) {
+                    return t;
+                }
+            }
+            
+            return maxTime;
+        }
+
+        function generateTimeline(n, recruitRate, controlRate, hr, dropout, targetEvents) {
+            const recruitmentPeriod = n / recruitRate;
+            const dt = 1; // 1 month intervals for chart
+            let maxTime = recruitmentPeriod + 100;
+            let timeline = [];
+            
+            for (let t = 0; t <= maxTime; t += dt) {
+                const enrolled = Math.min(n, recruitRate * t);
+                let events = 0;
+                const cohorts = Math.ceil(Math.min(t, recruitmentPeriod) / dt);
+                
+                for (let i = 0; i < cohorts; i++) {
+                    const enrollTime = i * dt;
+                    const followUpTime = Math.max(0, t - enrollTime);
+                    const patientsInCohort = Math.min(recruitRate * dt, n - recruitRate * enrollTime);
+                    
+                    if (patientsInCohort > 0 && followUpTime > 0) {
+                        const lambda_control = controlRate / 12;
+                        const lambda_treatment = (controlRate * hr) / 12;
+                        const lambda_dropout = dropout / 12;
+                        
+                        const controlEventProb = (lambda_control / (lambda_control + lambda_dropout)) * 
+                                                 (1 - Math.exp(-(lambda_control + lambda_dropout) * followUpTime));
+                        
+                        const treatmentEventProb = (lambda_treatment / (lambda_treatment + lambda_dropout)) * 
+                                                   (1 - Math.exp(-(lambda_treatment + lambda_dropout) * followUpTime));
+                        
+                        events += (patientsInCohort / 2) * controlEventProb;
+                        events += (patientsInCohort / 2) * treatmentEventProb;
+                    }
+                }
+                
+                timeline.push({
+                    time: t,
+                    events: Math.round(events),
+                    enrolled: Math.round(enrolled)
+                });
+                
+                if (Math.round(events) >= targetEvents) {
+                    break;
+                }
+            }
+            
+            return timeline;
+        }
+
+        function calculate() {
+            const sampleSize = parseFloat(document.getElementById('sampleSize').value);
+            const recruitmentRate = parseFloat(document.getElementById('recruitmentRate').value);
+            const controlEventRate = parseFloat(document.getElementById('controlEventRate').value);
+            const hazardRatio = parseFloat(document.getElementById('hazardRatio').value);
+            const targetPower = parseFloat(document.getElementById('targetPower').value) / 100;
+            const dropoutRate = parseFloat(document.getElementById('dropoutRate').value);
+
+            // Base case
+            const requiredEvents = calculateRequiredEvents(hazardRatio, targetPower, 0.05);
+            const timeToAnalysis = simulateTimeToEvents(sampleSize, recruitmentRate, controlEventRate, hazardRatio, dropoutRate, requiredEvents);
+            const recruitmentPeriod = sampleSize / recruitmentRate;
+            const followUpAfterLPI = timeToAnalysis - recruitmentPeriod;
+
+            document.getElementById('powerDisplay').textContent = (targetPower * 100).toFixed(0);
+            document.getElementById('eventsRequired').textContent = requiredEvents;
+            document.getElementById('timeToAnalysis').textContent = timeToAnalysis.toFixed(1);
+            document.getElementById('recruitmentPeriod').textContent = recruitmentPeriod.toFixed(1);
+            document.getElementById('followUpAfterLPI').textContent = followUpAfterLPI.toFixed(1);
+            document.getElementById('powerAssumption').textContent = (targetPower * 100).toFixed(0);
+            document.getElementById('dropoutAssumption').textContent = (dropoutRate * 100).toFixed(0);
+            document.getElementById('chartEventsText').textContent = requiredEvents;
+            document.getElementById('chartTimeText').textContent = timeToAnalysis.toFixed(1);
+
+            // Generate timeline for chart
+            const timeline = generateTimeline(sampleSize, recruitmentRate, controlEventRate, hazardRatio, dropoutRate, requiredEvents);
+            
+            // Update chart
+            if (timelineChart) {
+                timelineChart.destroy();
+            }
+            
+            const ctx = document.getElementById('timelineChart').getContext('2d');
+            timelineChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: timeline.map(d => d.time),
+                    datasets: [{
+                        label: 'Cumulative Events',
+                        data: timeline.map(d => d.events),
+                        borderColor: '#10b981',
+                        backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                        borderWidth: 3,
+                        yAxisID: 'y',
+                        tension: 0.1,
+                        fill: true
+                    }, {
+                        label: 'Patients Enrolled',
+                        data: timeline.map(d => d.enrolled),
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        borderWidth: 2,
+                        borderDash: [5, 5],
+                        yAxisID: 'y1',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false,
+                    },
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: function(context) {
+                                    return 'Month ' + context[0].label;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Months from First Patient In'
+                            },
+                            ticks: {
+                                maxTicksLimit: 15
+                            }
+                        },
+                        y: {
+                            type: 'linear',
+                            display: true,
+                            position: 'left',
+                            title: {
+                                display: true,
+                                text: 'Cumulative Events'
+                            }
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            title: {
+                                display: true,
+                                text: 'Patients Enrolled'
+                            },
+                            grid: {
+                                drawOnChartArea: false,
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Sample size sensitivity
+            let sampleSizeHTML = '';
+            for (let n = 400; n <= 700; n += 50) {
+                const events = calculateRequiredEvents(hazardRatio, targetPower, 0.05);
+                const time = simulateTimeToEvents(n, recruitmentRate, controlEventRate, hazardRatio, dropoutRate, events);
+                const recruit = n / recruitmentRate;
+                const followUp = time - recruit;
+                const isHighlight = n === sampleSize ? ' class="highlight"' : '';
+                sampleSizeHTML += `<tr${isHighlight}><td>${n}</td><td>${events}</td><td>${recruit.toFixed(1)}</td><td>${time.toFixed(1)}</td><td>${followUp.toFixed(1)}</td></tr>`;
+            }
+            document.getElementById('sampleSizeTable').innerHTML = sampleSizeHTML;
+
+            // Recruitment rate sensitivity
+            let recruitmentHTML = '';
+            for (let rate = 20; rate <= 60; rate += 10) {
+                const events = calculateRequiredEvents(hazardRatio, targetPower, 0.05);
+                const time = simulateTimeToEvents(sampleSize, rate, controlEventRate, hazardRatio, dropoutRate, events);
+                const recruit = sampleSize / rate;
+                const followUp = time - recruit;
+                const isHighlight = rate === recruitmentRate ? ' class="highlight"' : '';
+                recruitmentHTML += `<tr${isHighlight}><td>${rate}</td><td>${events}</td><td>${recruit.toFixed(1)}</td><td>${time.toFixed(1)}</td><td>${followUp.toFixed(1)}</td></tr>`;
+            }
+            document.getElementById('recruitmentTable').innerHTML = recruitmentHTML;
+
+            // Event rate sensitivity
+            let eventRateHTML = '';
+            for (let rate = 0.05; rate <= 0.20; rate += 0.05) {
+                const events = calculateRequiredEvents(hazardRatio, targetPower, 0.05);
+                const time = simulateTimeToEvents(sampleSize, recruitmentRate, rate, hazardRatio, dropoutRate, events);
+                const isHighlight = Math.abs(rate - controlEventRate) < 0.01 ? ' class="highlight"' : '';
+                eventRateHTML += `<tr${isHighlight}><td>${(rate * 100).toFixed(0)}</td><td>${events}</td><td>${time.toFixed(1)}</td></tr>`;
+            }
+            document.getElementById('eventRateTable').innerHTML = eventRateHTML;
+
+            // Hazard ratio sensitivity
+            let hazardRatioHTML = '';
+            for (let hr = 0.5; hr <= 0.9; hr += 0.1) {
+                const events = calculateRequiredEvents(hr, targetPower, 0.05);
+                const time = simulateTimeToEvents(sampleSize, recruitmentRate, controlEventRate, hr, dropoutRate, events);
+                const isHighlight = Math.abs(hr - hazardRatio) < 0.01 ? ' class="highlight"' : '';
+                hazardRatioHTML += `<tr${isHighlight}><td>${hr.toFixed(1)}</td><td>${events}</td><td>${time.toFixed(1)}</td></tr>`;
+            }
+            document.getElementById('hazardRatioTable').innerHTML = hazardRatioHTML;
+
+            // Power sensitivity
+            let powerHTML = '';
+            for (let power = 0.70; power <= 0.95; power += 0.05) {
+                const events = calculateRequiredEvents(hazardRatio, power, 0.05);
+                const time = simulateTimeToEvents(sampleSize, recruitmentRate, controlEventRate, hazardRatio, dropoutRate, events);
+                const isHighlight = Math.abs(power - targetPower) < 0.01 ? ' class="highlight"' : '';
+                powerHTML += `<tr${isHighlight}><td>${(power * 100).toFixed(0)}</td><td>${events}</td><td>${time.toFixed(1)}</td></tr>`;
+            }
+            document.getElementById('powerTable').innerHTML = powerHTML;
+
+            // Matrix
+            let matrixHTML = '';
+            const events = calculateRequiredEvents(hazardRatio, targetPower, 0.05);
+            for (let n = 400; n <= 700; n += 50) {
+                matrixHTML += `<tr><td><strong>${n}</strong></td>`;
+                for (let rate = 20; rate <= 60; rate += 10) {
+                    const time = simulateTimeToEvents(n, rate, controlEventRate, hazardRatio, dropoutRate, events);
+                    const isHighlight = n === sampleSize && rate === recruitmentRate ? ' style="background: #dbeafe; font-weight: bold;"' : '';
+                    matrixHTML += `<td${isHighlight}>${time.toFixed(1)}</td>`;
+                }
+                matrixHTML += '</tr>';
+            }
+            document.getElementById('matrixTable').innerHTML = matrixHTML;
+        }
+
+        // Initial calculation
+        calculate();
+    </script>
+</body>
+</html>
